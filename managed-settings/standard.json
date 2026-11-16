@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "companyAnnouncements": [
+    "Northwind Claude Code. Never paste card numbers, customer data, or secrets. Help: #platform-ai"
+  ],
+  "forceLoginMethod": "claudeai",
+  "forceLoginOrgUUID": "11111111-2222-3333-4444-555555555555",
+  "allowedProviders": ["anthropic", "bedrock"],
+  "requiredMinimumVersion": "2.1.295",
+  "disableAutoMode": "disable",
+  "disableSideloadFlags": true,
+  "allowManagedHooksOnly": true,
+  "permissions": {
+    "disableBypassPermissionsMode": "disable",
+    "deny": [
+      "Read(**/.env)",
+      "Read(**/.env.*)",
+      "Read(**/secrets/**)",
+      "Read(**/*.pem)",
+      "Read(**/*.key)",
+      "Read(~/.aws/**)",
+      "Read(~/.ssh/**)",
+      "Edit(**/.env)",
+      "Edit(**/.env.*)",
+      "Edit(**/secrets/**)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "Bash(curl *)",
+      "Bash(wget *)",
+      "Bash(kubectl *)",
+      "Bash(terraform apply *)"
+    ]
+  },
+  "sandbox": {
+    "enabled": true,
+    "failIfUnavailable": true,
+    "allowUnsandboxedCommands": false,
+    "filesystem": {
+      "denyRead": ["~/.aws", "~/.ssh", "~/.config/gh"]
+    },
+    "network": {
+      "allowedDomains": ["git.northwind.example", "registry.northwind.example"]
+    }
+  },
+  "allowManagedMcpServersOnly": true,
+  "allowedMcpServers": [
+    { "serverName": "northwind-tickets" }
+  ],
+  "strictKnownMarketplaces": [
+    { "source": "git", "url": "https://git.northwind.example/platform/claude-marketplace.git" },
+    { "source": "github", "repo": "anthropics/claude-plugins-official" }
+  ],
+  "extraKnownMarketplaces": {
+    "northwind-tools": {
+      "source": { "source": "git", "url": "https://git.northwind.example/platform/claude-marketplace.git" }
+    }
+  },
+  "enabledPlugins": {
+    "northwind-guardrails@northwind-tools": true,
+    "northwind-runbooks@northwind-tools": true
+  },
+  "env": {
+    "CLAUDE_CODE_ENABLE_TELEMETRY": "1",
+    "OTEL_METRICS_EXPORTER": "otlp",
+    "OTEL_LOGS_EXPORTER": "otlp",
+    "OTEL_EXPORTER_OTLP_PROTOCOL": "grpc",
+    "OTEL_EXPORTER_OTLP_ENDPOINT": "https://otel.northwind.example:4317",
+    "OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE": "cumulative",
+    "OTEL_RESOURCE_ATTRIBUTES": "rollout.phase=standard,department=engineering"
+  },
+  "cleanupPeriodDays": 14
+}

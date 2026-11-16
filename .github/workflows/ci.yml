@@ -1,0 +1,41 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install test tools
+        run: |
+          sudo apt-get update -y
+          sudo apt-get install -y jq
+          python -m pip install --upgrade pip
+          python -m pip install pytest pyyaml
+
+      - name: Validate managed settings
+        run: bash managed-settings/validate.sh
+
+      - name: Validator negative tests
+        run: bash tests/test_validate.sh
+
+      - name: Hook tests (bash)
+        run: bash tests/test_hooks.sh
+
+      - name: Hook tests (pytest)
+        run: python -m pytest -q -p no:cacheprovider tests/
+
+      - name: Repository checks (JSON, YAML, plugin sync, secret scan)
+        run: bash scripts/check-repo.sh

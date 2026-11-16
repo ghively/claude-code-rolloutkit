@@ -1,0 +1,27 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "OneTimeModelAccessSubscription",
+      "Effect": "Allow",
+      "Action": [
+        "aws-marketplace:ViewSubscriptions",
+        "aws-marketplace:Subscribe"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:CalledViaLast": "bedrock.amazonaws.com"
+        }
+      }
+    },
+    {
+      "Sid": "SubmitUseCaseOnceForTheOrganization",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:PutUseCaseForModelAccess"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

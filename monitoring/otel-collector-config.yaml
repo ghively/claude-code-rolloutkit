@@ -1,0 +1,42 @@
+# OpenTelemetry Collector config for Claude Code telemetry.
+#
+# Metrics (claude_code.session.count, claude_code.cost.usage, ...) go to a
+# Prometheus scrape endpoint on :8889.
+# Events (claude_code.user_prompt, claude_code.tool_decision, ...) arrive as
+# OTLP logs. Here they go to the debug exporter so you can see them in
+# `docker compose logs otel-collector`. In production, send them to your SIEM.
+
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch: {}
+
+exporters:
+  prometheus:
+    endpoint: 0.0.0.0:8889
+    # Keep Prometheus names predictable: claude_code.cost.usage becomes
+    # claude_code_cost_usage, with no unit or _total suffix added.
+    add_metric_suffixes: false
+    # Turn resource attributes (such as rollout.phase from
+    # OTEL_RESOURCE_ATTRIBUTES) into Prometheus labels.
+    resource_to_telemetry_conversion:
+      enabled: true
+  debug:
+    verbosity: basic
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [prometheus]
+    logs:
+      receivers: [otlp]
+      processors: [batch]
+      exporters: [debug]

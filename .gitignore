@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local env files (copy *.example and fill in; never commit the real one)
+*.env
+!monitoring/claude-code-otel.env
+bedrock/bedrock.env
+
+# Claude Code personal settings
+.claude/settings.local.json
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+.terraform.lock.hcl
+
+# OS and editor
+.DS_Store
+.vscode/
+.idea/

@@ -1,0 +1,10 @@
+{
+  "name": "northwind-guardrails",
+  "version": "1.0.0",
+  "description": "Blocks card numbers and secrets in prompts and tool calls, and masks them in Bash output.",
+  "author": {
+    "name": "Northwind Platform AI Team"
+  },
+  "license": "MIT",
+  "keywords": ["security", "pci-dss", "dlp", "hooks"]
+}

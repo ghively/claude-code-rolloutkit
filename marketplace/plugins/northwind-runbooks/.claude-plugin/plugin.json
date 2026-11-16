@@ -1,0 +1,10 @@
+{
+  "name": "northwind-runbooks",
+  "version": "1.0.0",
+  "description": "Read-only incident triage skill and a change-request drafting command for Northwind engineers.",
+  "author": {
+    "name": "Northwind Platform AI Team"
+  },
+  "license": "MIT",
+  "keywords": ["runbooks", "incident", "change-management"]
+}

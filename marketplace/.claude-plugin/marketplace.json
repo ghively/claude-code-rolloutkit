@@ -1,0 +1,21 @@
+{
+  "name": "northwind-tools",
+  "description": "Northwind Payments approved Claude Code plugins: guardrails and runbooks.",
+  "owner": {
+    "name": "Northwind Platform AI Team"
+  },
+  "plugins": [
+    {
+      "name": "northwind-guardrails",
+      "source": "./plugins/northwind-guardrails",
+      "description": "Blocks card numbers and secrets in prompts and tool calls, and masks them in Bash output.",
+      "category": "security"
+    },
+    {
+      "name": "northwind-runbooks",
+      "source": "./plugins/northwind-runbooks",
+      "description": "Read-only incident triage skill and a change-request drafting command.",
+      "category": "operations"
+    }
+  ]
+}

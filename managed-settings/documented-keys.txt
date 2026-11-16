@@ -1,0 +1,37 @@
+# Settings keys this kit uses, each checked against the settings reference
+# (https://code.claude.com/docs/en/settings-reference) on 2026-11-16.
+# validate.sh fails if a tier file uses a key that is not on this list.
+# Add a key here only after you find it in the docs.
+$schema
+allowManagedHooksOnly
+allowManagedMcpServersOnly
+allowManagedPermissionRulesOnly
+allowedMcpServers
+allowedProviders
+cleanupPeriodDays
+companyAnnouncements
+disableAutoMode
+disableSideloadFlags
+enabledPlugins
+env
+extraKnownMarketplaces
+forceLoginMethod
+forceLoginOrgUUID
+permissions
+permissions.allow
+permissions.ask
+permissions.deny
+permissions.disableBypassPermissionsMode
+awsAuthRefresh
+requiredMinimumVersion
+sandbox
+sandbox.allowUnsandboxedCommands
+sandbox.enabled
+sandbox.failIfUnavailable
+sandbox.filesystem
+sandbox.filesystem.denyRead
+sandbox.network
+sandbox.network.allowManagedDomainsOnly
+sandbox.network.allowedDomains
+strictKnownMarketplaces
+strictPluginOnlyCustomization

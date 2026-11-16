@@ -1,0 +1,27 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "InvokeAnthropicModelsThroughProfiles",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:InvokeModel",
+        "bedrock:InvokeModelWithResponseStream",
+        "bedrock:GetInferenceProfile"
+      ],
+      "Resource": [
+        "arn:aws:bedrock:us-*:123456789012:inference-profile/us.anthropic.*",
+        "arn:aws:bedrock:us-*:123456789012:application-inference-profile/*",
+        "arn:aws:bedrock:us-*::foundation-model/anthropic.*"
+      ]
+    },
+    {
+      "Sid": "ListInferenceProfilesForModelDiscovery",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:ListInferenceProfiles"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "description": "Northwind guardrail: card number and secret checks",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/northwind-guard.sh",
+            "args": ["pre-tool-use"],
+            "timeout": 15,
+            "onFailure": "block",
+            "statusMessage": "Northwind guardrail: checking for card data and secrets"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/northwind-guard.sh",
+            "args": ["user-prompt-submit"],
+            "timeout": 10,
+            "onFailure": "block"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/scripts/northwind-guard.sh",
+            "args": ["post-tool-use"],
+            "timeout": 15
+          }
+        ]
+      }
+    ]
+  }
+}
