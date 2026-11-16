@@ -76,7 +76,7 @@ marketplace/        .claude-plugin/marketplace.json
 monitoring/         docker-compose.yml, otel-collector-config.yaml, prometheus.yml,
                     grafana/ (datasource, dashboard), claude-code-otel.env, README
 bedrock/            IAM policies, Terraform, managed-settings.d drop-in, env example, README
-docs/               rollout-checklist.md, faq.md, sources.md
+docs/               rollout-checklist.md, faq.md, sources.md, workshop/ (demo steps, slides)
 tests/              pytest for the detector, bash tests for the hook and the validator
 scripts/            test-all.sh, check-repo.sh, sync-plugin-hook.sh
 .github/workflows/  ci.yml runs scripts/test-all.sh
