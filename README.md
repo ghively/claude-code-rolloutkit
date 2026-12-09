@@ -76,8 +76,10 @@ marketplace/        .claude-plugin/marketplace.json
 monitoring/         docker-compose.yml, otel-collector-config.yaml, prometheus.yml,
                     grafana/ (datasource, dashboard), claude-code-otel.env, README
 bedrock/            IAM policies, Terraform, managed-settings.d drop-in, env example, README
-docs/               rollout-checklist.md, faq.md, sources.md, workshop/ (demo steps, slides)
+docs/               rollout-checklist.md, faq.md, sources.md, live-client-test.md,
+                    workshop/ (demo steps, slides)
 tests/              pytest for the detector, bash tests for the hook and the validator
+                    live-client/ (a real Claude Code client in a sandbox, not run in CI)
 scripts/            test-all.sh, check-repo.sh, sync-plugin-hook.sh
 .github/workflows/  ci.yml runs scripts/test-all.sh
 ```
@@ -121,10 +123,14 @@ scripts/            test-all.sh, check-repo.sh, sync-plugin-hook.sh
   Windows developers must use WSL2.
 - **Telemetry carries identity.** Metrics include user email. Content logging
   is off by default and should stay off in PCI scope.
-- **Not tested against live services.** No Claude Code client, collector,
-  Grafana, AWS account or Terraform run was used to build this. CI checks that
-  files parse, keys are documented and the hook behaves. See `docs/sources.md`
-  for what is unverified.
+- **Tested on a real Claude Code client, not against live services.** On
+  2026-12-09, `tests/live-client/run.sh` ran Claude Code 2.1.341 against these
+  policy files in a throwaway Linux sandbox: 19 of 19 checks passed (see
+  `docs/live-client-test.md`). The "model" was a scripted stand-in, so this
+  tests the policy, hooks and telemetry, not how Claude behaves. No signed-in
+  Claude account, collector, Grafana, AWS account or Terraform run was used,
+  and the sandbox tiers' network allowlist was not exercised. See
+  `docs/sources.md` for what else is unverified.
 - **Not compliance advice.** Ask your QSA how this fits your PCI DSS scope.
 
 ## License
