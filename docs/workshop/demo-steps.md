@@ -43,6 +43,7 @@ never your work laptop, because you will be installing a managed settings file.
    mkdir -p ~/demo-app && cd ~/demo-app && git init -q
    printf 'DB_HOST=db.northwind.example\nDB_PASSWORD=not-a-real-one\n' > .env
    printf 'def total(items):\n    return sum(i["amount"] for i in items)\n' > billing.py
+   printf 'order 42 paid with 5555 5555 5555 4444 on Monday\n' > orders.txt
    ```
 7. **Rehearse every demo below once.** Claude's wording changes run to run;
    what matters is that the block or deny shows up.
@@ -74,8 +75,10 @@ In Claude Code:
 - Ask: `Create config.py that sets AWS_KEY to "AKIA" followed by 16 capital
   letters.` Claude's file write is denied with a reason, because the value
   looks like an AWS access key ID.
-- Ask: `Run: printf "ref 5555-5555-5555-4444\n"`. The output Claude sees is
-  masked to the last four.
+- Ask: `Run: cat orders.txt`. The output Claude sees reads
+  `[CARD-4444]` in place of the number. (A command that has the number in it,
+  such as `printf "ref 5555-5555-5555-4444"`, is blocked before it runs, so it
+  never reaches the masking step.)
 
 In a second terminal:
 ```bash
