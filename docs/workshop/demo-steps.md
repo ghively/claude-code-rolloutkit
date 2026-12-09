@@ -10,7 +10,7 @@ never your work laptop, because you will be installing a managed settings file.
    Claude account.
 2. **Get the kit:**
    ```bash
-   git clone https://github.com/ghively/claude-code-rollout-kit ~/kit   # or copy it over
+   git clone https://github.com/ghively/claude-code-rolloutkit ~/kit   # or copy it over
    cd ~/kit && bash scripts/test-all.sh                                   # expect ALL CHECKS PASSED
    ```
 3. **Make a demo copy of the pilot policy.** The real tiers lock login to a
