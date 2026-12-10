@@ -45,7 +45,7 @@ Exit criteria for each phase are in `docs/rollout-checklist.md`.
 You need `bash`, `jq` and `python3` with `pytest` and `PyYAML`.
 
 ```bash
-git clone <this repo> && cd claude-code-rolloutkit
+git clone https://github.com/ghively/claude-code-rolloutkit && cd claude-code-rolloutkit
 bash scripts/test-all.sh                      # every validator and test
 bash managed-settings/validate.sh             # just the policy files
 echo '{"tool_name":"Bash","tool_input":{"command":"echo 4111 1111 1111 1111"}}' \
