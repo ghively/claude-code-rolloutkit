@@ -10,14 +10,15 @@
 #   1. Finds python3.
 #   2. Passes the hook's JSON input to northwind_guard.py, which does the
 #      detection and prints the hook's JSON decision.
-#   3. Fails closed. If the helper is missing or crashes, a pre-tool-use or
-#      user-prompt-submit check exits 2, which the hooks docs define as a
-#      blocking error. We do not let a broken guardrail wave things through.
+#   3. Fails closed. If the helper is missing, crashes or runs out of time, a
+#      pre-tool-use or user-prompt-submit check exits 2, which the hooks docs
+#      define as a blocking error. For post-tool-use the command already ran,
+#      so the wrapper replaces its output with a notice instead.
+#      We do not let a broken guardrail wave things through.
 #
 # Exit codes (per https://code.claude.com/docs/en/hooks#exit-code-output):
 #   0  success; any JSON on stdout carries the decision
 #   2  blocking error; stderr is shown as the reason
-#   1  non-blocking error (post-tool-use only, because the tool already ran)
 
 set -u
 
@@ -26,8 +27,7 @@ script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 helper="${script_dir}/northwind_guard.py"
 
 case "$mode" in
-  pre-tool-use|user-prompt-submit) fail_code=2 ;;
-  post-tool-use)                   fail_code=1 ;;
+  pre-tool-use|user-prompt-submit|post-tool-use) ;;
   *)
     echo "northwind-guard: unknown mode '${mode}'. Use pre-tool-use, user-prompt-submit or post-tool-use." >&2
     exit 2
@@ -35,8 +35,13 @@ case "$mode" in
 esac
 
 fail() {
+  if [ "$mode" = post-tool-use ]; then
+    echo "northwind-guard: $1 Command output withheld. Contact #platform-ai." >&2
+    printf '%s\n' '{"hookSpecificOutput":{"hookEventName":"PostToolUse","updatedToolOutput":{"stdout":"","stderr":"Northwind guardrail could not check this command output, so it was withheld. The command did run. Contact #platform-ai.","interrupted":false,"isImage":false}}}'
+    exit 0
+  fi
   echo "northwind-guard: $1 Blocking to stay safe. Contact #platform-ai." >&2
-  exit "$fail_code"
+  exit 2
 }
 
 python_bin="$(command -v python3 || true)"
