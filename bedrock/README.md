@@ -13,7 +13,7 @@ a real AWS account. Review it with your AWS team before you use it.
 | File | What it is |
 | --- | --- |
 | `bedrock.env.example` | Variables for one developer shell |
-| `managed-settings.d/20-bedrock.json` | Drop-in for the managed settings folder: Bedrock on, region, pinned models, guardrail headers |
+| `managed-settings.d/20-bedrock.json` | Settings to merge into a tier: Bedrock as the only provider, region, pinned models, guardrail headers |
 | `iam-policy-developer.json` | What developers need day to day |
 | `iam-policy-admin-onetime.json` | What an admin needs once to enable model access |
 | `terraform/` | The developer policy and a role, as Terraform |
@@ -28,15 +28,24 @@ a real AWS account. Review it with your AWS team before you use it.
 2. **Give developers the role.** Apply `terraform/` (or attach
    `iam-policy-developer.json` to an IAM Identity Center permission set).
 3. **Set credentials.** Claude Code uses the AWS SDK default chain. Use IAM
-   Identity Center: `aws sso login --profile northwind-claude`. The drop-in sets
+   Identity Center: `aws sso login --profile northwind-claude`. The settings file sets
    `awsAuthRefresh` so Claude Code runs that command when credentials expire.
    Do not hand out IAM user access keys.
-4. **Turn Bedrock on.** Deploy `managed-settings.d/20-bedrock.json` next to
-   `managed-settings.json` on Bedrock users' machines. It sets
-   `CLAUDE_CODE_USE_BEDROCK=1`, `AWS_REGION` and `AWS_PROFILE`.
+4. **Turn Bedrock on.** Merge the Bedrock settings into the group's tier, check
+   the result, and deploy it as `managed-settings.json` on Bedrock users' machines:
+   ```bash
+   jq -s '.[0] * .[1]' managed-settings/standard.json \
+     bedrock/managed-settings.d/20-bedrock.json > /tmp/managed-settings.json
+   bash managed-settings/validate.sh /tmp/managed-settings.json
+   ```
+   The result sets `CLAUDE_CODE_USE_BEDROCK=1`, `AWS_REGION` and `AWS_PROFILE`, and
+   `allowedProviders` is `["bedrock"]` only. Do not just put the file in
+   `managed-settings.d/` next to an unchanged tier. Claude Code combines lists
+   across files, so the Anthropic API would stay allowed. If you do want separate
+   files, remove `allowedProviders` from the tier first.
 5. **Pin models.** Without pins, the `opus` and `sonnet` aliases follow Claude
    Code's built-in defaults, which can change with an update. The IDs in the
-   drop-in are the docs' examples. Replace them with the IDs enabled in your
+   file are the docs' examples. Replace them with the IDs enabled in your
    account. The docs also warn that an unpinned primary model bills at the Opus rate.
 6. **Check it.** Run `/status` in Claude Code to see the resolved region and provider.
 
@@ -79,7 +88,7 @@ Least-privilege changes from the docs' example:
   remote delivery on Bedrock.
 - **claude.ai org model controls do not apply.** Use `availableModels` and
   pinned model variables in managed settings instead.
-- **Bedrock Guardrails** can add content filtering on AWS's side. The drop-in
+- **Bedrock Guardrails** can add content filtering on AWS's side. The settings file
   sends the guardrail headers through `ANTHROPIC_CUSTOM_HEADERS`, as the docs
   show. `northwind-cde-guardrail` is a placeholder. Check the AWS Guardrails
   docs for which sensitive-information filters fit card data. It is a second
@@ -87,5 +96,7 @@ Least-privilege changes from the docs' example:
 
 ## What was checked
 
-The JSON files parse in CI. The Terraform was not run (no Terraform in the build
+The JSON files parse in CI, and the merged policies pass `validate.sh`. In the
+live-client test, Claude Code reads the merged policy as allowing Amazon Bedrock
+only. No request was sent to AWS. The Terraform was not run (no Terraform in the build
 environment), so `terraform validate` is still to do.

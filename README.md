@@ -29,8 +29,8 @@ It is a starting point for your own rollout. Scope, known limits and what has no
 
 | Phase | Who | Policy | What to turn on |
 | --- | --- | --- | --- |
-| 1. Pilot (week 1) | 10 volunteers from two teams | `managed-settings/pilot.json` | Login locked to the Northwind org. Bypass mode off. Deny rules for `.env`, secrets and keys. Ask before `git push`, `curl`, `kubectl`, `terraform apply`. Approved marketplace only. Guardrail plugin forced on. Telemetry to the collector. Stand up `monitoring/`. |
-| 2. Team (weeks 2 to 3) | About 40 engineers on the payments platform team | `managed-settings/standard.json` | Sandbox required for Bash, with a network allowlist. Only managed hooks run. MCP allowlist. Sideload flags off. Auto mode off. Minimum Claude Code version. Bedrock drop-in for teams that need it. |
+| 1. Pilot (week 1) | 10 volunteers from two teams | `managed-settings/pilot.json` | Login locked to the Northwind org. Bypass mode off. Deny rules for `.env`, secrets and keys. Ask before `git push`, `curl`, `kubectl`, `terraform apply`. Our marketplace only. Guardrail plugin forced on. Telemetry to the collector. Stand up `monitoring/`. |
+| 2. Team (weeks 2 to 3) | About 40 engineers on the payments platform team | `managed-settings/standard.json` | Sandbox required for Bash, with a network allowlist. Only managed hooks run. MCP allowlist. Sideload flags off. Auto mode off. Minimum Claude Code version. Bedrock version of the policy for teams that need it. |
 | 3. Org (weeks 3 to 4) | All 200 engineers | `standard.json` for everyone, `locked-down.json` for CDE-adjacent repos and their engineers | Explicit allow list. Only managed permission rules. No web tools. No user or project skills, hooks or MCP servers. `@file` mentions routed through the Read tool. |
 | 4. Steady state (day 30 on) | Everyone | Same tiers, reviewed monthly | Raise `requiredMinimumVersion` after each review. Pin the marketplace to a reviewed commit. Send events to the SIEM. Review denied and rejected actions on the dashboard. |
 
@@ -64,6 +64,15 @@ The marketplace and telemetry hosts in the tiers (`*.northwind.example`) do not
 exist. Replace them with yours first, or Claude Code will fail to fetch the
 marketplace.
 
+The tiers run the output masking hook from `/opt/northwind/claude-guard/`, so
+install it there too (your MDM would do this):
+
+```bash
+sudo mkdir -p /opt/northwind/claude-guard
+sudo cp hooks/northwind-guard.sh hooks/northwind_guard.py /opt/northwind/claude-guard/
+sudo chmod 755 /opt/northwind/claude-guard/northwind-guard.sh
+```
+
 ## Repo map
 
 ```
@@ -75,13 +84,13 @@ marketplace/        .claude-plugin/marketplace.json
                     plugins/northwind-runbooks     incident-triage skill, change-request command
 monitoring/         docker-compose.yml, otel-collector-config.yaml, prometheus.yml,
                     grafana/ (datasource, dashboard), claude-code-otel.env, README
-bedrock/            IAM policies, Terraform, managed-settings.d drop-in, env example, README
+bedrock/            IAM policies, Terraform, settings to merge into a tier, env example, README
 docs/               rollout-checklist.md, faq.md, sources.md, live-client-test.md,
                     workshop/ (demo steps, slides)
 tests/              pytest for the detector, bash tests for the hook and the validator
                     live-client/ (a real Claude Code client in a sandbox, not run in CI)
 scripts/            test-all.sh, check-repo.sh, sync-plugin-hook.sh
-.github/workflows/  ci.yml runs scripts/test-all.sh
+.github/workflows/  ci.yml runs the same checks as scripts/test-all.sh
 ```
 
 ## Risk, control, file
@@ -91,17 +100,17 @@ scripts/            test-all.sh, check-repo.sh, sync-plugin-hook.sh
 | Developer signs in with a personal account | `forceLoginMethod` and `forceLoginOrgUUID` | `managed-settings/*.json` |
 | Developer loosens the policy locally | Managed settings outrank user, project and `--settings` values | `managed-settings/*.json` |
 | Claude skips permission prompts | `disableBypassPermissionsMode` and `disableAutoMode` set to `"disable"` | `standard.json`, `locked-down.json` (bypass off in all tiers) |
-| Claude reads `.env`, keys or cloud credentials | `Read` deny rules, plus sandbox `denyRead` for Bash | `managed-settings/*.json` |
+| Claude reads `.env`, keys or cloud credentials | `Read` deny rules for the whole disk, plus sandbox `denyRead` for cloud credentials and SSH keys | `managed-settings/*.json` |
 | A Bash command sends data to an unknown host | Sandbox network allowlist, no unsandboxed retry | `standard.json`, `locked-down.json` |
 | Card number or secret in a prompt or tool call | `UserPromptSubmit` and `PreToolUse` hook, fails closed | `hooks/`, `marketplace/plugins/northwind-guardrails/` |
-| Card number or secret in command output | `PostToolUse` hook masks Bash output | same |
+| Card number or secret in command output | `PostToolUse` hook masks Bash output, or withholds it if the check fails | `hooks/`, `managed-settings/*.json` |
 | Developer installs an unreviewed plugin | `strictKnownMarketplaces`, `disableSideloadFlags`, `strictPluginOnlyCustomization` | `managed-settings/*.json`, `marketplace/` |
-| Developer adds an unreviewed MCP server | `allowManagedMcpServersOnly` and `allowedMcpServers` | `standard.json`, `locked-down.json` |
+| Developer adds an unreviewed MCP server | `allowManagedMcpServersOnly` and `allowedMcpServers`, matched by server URL | `standard.json`, `locked-down.json` |
 | Developer removes the guardrail hook | Plugin force-enabled in `enabledPlugins`, `allowManagedHooksOnly` | `managed-settings/*.json` |
 | Old client without the needed features | `requiredMinimumVersion` | `standard.json`, `locked-down.json` |
 | No visibility into usage or cost | OpenTelemetry metrics, destination locked in managed settings | `monitoring/`, `env` in each tier |
 | Model traffic must stay in the company AWS org | Bedrock provider, least-privilege IAM, pinned models | `bedrock/` |
-| A broken policy file ships | jq validator in CI, documented-key check | `managed-settings/validate.sh`, `.github/workflows/ci.yml` |
+| A broken policy file ships | jq validator in CI: key names, exact values for the main controls, per-tier rules | `managed-settings/validate.sh`, `.github/workflows/ci.yml` |
 
 ## License
 

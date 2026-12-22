@@ -25,6 +25,13 @@ never your work laptop, because you will be installing a managed settings file.
    sudo mkdir -p /etc/claude-code
    sudo cp /tmp/demo-managed-settings.json /etc/claude-code/managed-settings.json
    ```
+   The policy runs the output masking hook from `/opt/northwind/claude-guard`, so
+   install that too:
+   ```bash
+   sudo mkdir -p /opt/northwind/claude-guard
+   sudo cp hooks/northwind-guard.sh hooks/northwind_guard.py /opt/northwind/claude-guard/
+   sudo chmod 755 /opt/northwind/claude-guard/northwind-guard.sh
+   ```
 4. **Register the marketplace from the local folder and install the guardrail:**
    ```bash
    claude plugin marketplace add ~/kit/marketplace
@@ -115,6 +122,7 @@ Show the JSON deny and the passing tests.
 
 ```bash
 sudo rm /etc/claude-code/managed-settings.json
+sudo rm -r /opt/northwind/claude-guard
 claude plugin marketplace remove northwind-tools
 cd ~/kit/monitoring && docker compose down -v
 ```

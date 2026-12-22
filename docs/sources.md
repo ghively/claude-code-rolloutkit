@@ -1,8 +1,10 @@
 # Sources
 
 Every Claude Code setting, hook field, plugin field, metric name and IAM action
-in this kit was checked against these pages. All were read on **2026-11-16**,
-fetched as Markdown (`<page>.md`) from `https://code.claude.com/docs/en/`.
+in this kit was checked against these pages. They were read on **2026-11-16**,
+fetched as Markdown (`<page>.md`) from `https://code.claude.com/docs/en/`. The
+MCP access page and the sandbox reference were read on 2026-12-22. The hooks,
+permissions and managed settings pages were read again that day.
 
 | Page | URL | Used for |
 | --- | --- | --- |
@@ -17,7 +19,9 @@ fetched as Markdown (`<page>.md`) from `https://code.claude.com/docs/en/`.
 | Configure permissions | https://code.claude.com/docs/en/permissions | Rule syntax, path anchors, what Read rules cover |
 | Configure the sandboxed Bash tool | https://code.claude.com/docs/en/sandboxing | `sandbox.*` keys, what runs outside the sandbox |
 | Hooks reference | https://code.claude.com/docs/en/hooks | Events, JSON output, exit codes, exec form, `onFailure` |
-| Connect Claude Code to tools via MCP | https://code.claude.com/docs/en/mcp | MCP allowlist behaviour |
+| Connect Claude Code to tools via MCP | https://code.claude.com/docs/en/mcp | MCP scopes and server setup |
+| Control MCP server access | https://code.claude.com/docs/en/managed-mcp | MCP allowlist by URL, command or name |
+| Bash sandboxing reference | https://code.claude.com/docs/en/sandbox-reference | What the sandbox does with hosts that are not on the list |
 | Create a marketplace | https://code.claude.com/docs/en/plugin-marketplaces | Marketplace layout and hosting |
 | Marketplace reference | https://code.claude.com/docs/en/plugins/marketplace-reference | `marketplace.json` fields, `ref` pinning |
 | Plugin manifest reference | https://code.claude.com/docs/en/plugins/manifest-reference | `plugin.json` fields (also served at `/plugins-reference`) |
@@ -40,7 +44,8 @@ left out by choice, to keep the tiers readable:
 
 ## Not verified
 
-Built without a Claude Code client, Docker daemon, AWS account or Terraform.
+The policies, hook and plugins were run on a real Claude Code client (see
+`docs/live-client-test.md`). There was no Docker daemon, AWS account or Terraform.
 
 - Prometheus metric and label names (`claude_code_cost_usage`, `user_email`,
   `rollout_phase`) depend on the collector version and
@@ -52,5 +57,3 @@ Built without a Claude Code client, Docker daemon, AWS account or Terraform.
   are untested.
 - Version-gated features (`onFailure` 2.1.295, `CLAUDE_CODE_DISABLE_FILE_MENTIONS`
   2.1.299, SHA `ref` 2.1.324) are as documented, not tested on those versions.
-- `claude plugin validate` was not run. The repo's own checks cover JSON,
-  names and frontmatter.
