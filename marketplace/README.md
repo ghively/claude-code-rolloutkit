@@ -23,7 +23,8 @@ marketplace/
 
 **northwind-guardrails.** Packages the hook in `hooks/`. Managed settings
 force it on, so developers cannot disable it, and it still runs under
-`allowManagedHooksOnly`.
+`allowManagedHooksOnly`. Its output masking covers commands that succeed. Failed
+commands are covered by the same hook in managed settings (see `hooks/README.md`).
 
 **northwind-runbooks.** Two skills:
 
@@ -89,6 +90,7 @@ claude plugin install northwind-guardrails@northwind-tools
 claude plugin list
 ```
 
-The author ran the repository's own checks (`scripts/check-repo.sh`), which
-confirm the JSON parses, entry names match `plugin.json`, and each skill has
-frontmatter. `claude plugin validate` was not run in the build environment.
+`scripts/check-repo.sh` confirms that the JSON parses, entry names match
+`plugin.json`, and each skill has frontmatter. The live-client test runs
+`claude plugin validate` on the marketplace and both plugins, and installs them
+(see `docs/live-client-test.md`).

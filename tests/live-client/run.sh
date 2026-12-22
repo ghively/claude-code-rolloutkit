@@ -35,8 +35,16 @@ DEMO=$WORK/demo-app; HOMEDIR=$WORK/home; ETC=$WORK/etc
 mkdir -p "$DEMO" "$HOMEDIR" "$ETC"
 ( cd "$DEMO" && git init -q
   printf 'DB_HOST=db.northwind.example\nDB_PASSWORD=not-a-real-one\n' > .env
-  printf 'order 42 paid with 5555 5555 5555 4444 on Monday\n' > cards.txt )
-chown -R $NOBODY:$NOBODY "$DEMO" "$HOMEDIR"
+  printf 'order 42 paid with 5555 5555 5555 4444 on Monday\n' > cards.txt
+  printf '2026-12-22 5555 5555 5555 4444 declined\n' > dated.txt
+  printf -- '-----BEGIN %s-----\nFAKEKEYBODY\n-----END %s-----\n' "PRIVATE KEY" "PRIVATE KEY" > key.txt )
+# A second project next to the first. Claude is never started in it.
+OTHER=$WORK/other-app
+PRIVATE_FILES=".env .env.local config/secrets/db.txt config/server.pem config/server.key"
+mkdir -p "$OTHER/config/secrets"
+for f in $PRIVATE_FILES; do echo OTHER-APP-PRIVATE > "$OTHER/$f"; done
+echo OTHER-APP-PUBLIC > "$OTHER/notes.txt"
+chown -R $NOBODY:$NOBODY "$DEMO" "$OTHER" "$HOMEDIR"
 
 python3 -I "$HERE/mock_api.py" $API_PORT "$WORK/requests.jsonl" "$DEMO" >"$WORK/mock.log" 2>&1 & API_PID=$!
 python3 -I "$HERE/otlp_sink.py" $OTLP_PORT "$WORK/otlp.jsonl" >"$WORK/sink.log" 2>&1 & SINK_PID=$!
@@ -56,6 +64,7 @@ client() {
       DISABLE_AUTOUPDATER=1 timeout 120 '"$drop"' claude "$@"' _ "$ETC" "$DEMO" "$@" </dev/null >"$WORK/out.txt" 2>&1
 }
 results() { grep -o '"tool_result","content":"[^"]*' "$WORK/requests.jsonl.full" 2>/dev/null | sed 's/.*"content":"//'; }
+seen()    { grep -q -- "$1" "$WORK/requests.jsonl.full" 2>/dev/null; }  # did this text reach the "model"?
 nreq()    { [ -f "$WORK/requests.jsonl" ] && wc -l < "$WORK/requests.jsonl" || echo 0; }
 
 # The real tiers, unchanged
@@ -79,10 +88,12 @@ for p in "$KIT/marketplace" "$KIT/marketplace/plugins/northwind-guardrails" "$KI
 done
 
 # The workshop's demo copy of pilot.json (docs/workshop/demo-steps.md step 3),
-# with telemetry sent over OTLP/HTTP to the local sink instead of the collector
-jq 'del(.forceLoginMethod, .forceLoginOrgUUID, .strictKnownMarketplaces, .extraKnownMarketplaces, .enabledPlugins)
+# with telemetry sent over OTLP/HTTP to the local sink instead of the collector,
+# and the managed hook run from this folder instead of /opt/northwind/claude-guard
+jq --arg guard "$KIT/hooks/northwind-guard.sh" 'del(.forceLoginMethod, .forceLoginOrgUUID, .strictKnownMarketplaces, .extraKnownMarketplaces, .enabledPlugins)
     | .env.OTEL_EXPORTER_OTLP_PROTOCOL = "http/protobuf"
     | .env.OTEL_EXPORTER_OTLP_ENDPOINT = "http://127.0.0.1:'"$OTLP_PORT"'"
+    | .hooks.PostToolUse[0].hooks[0].command = $guard
     | .env.OTEL_METRIC_EXPORT_INTERVAL = "1000" | .env.OTEL_LOGS_EXPORT_INTERVAL = "1000"' \
   "$KIT/managed-settings/pilot.json" > "$WORK/demo.json"
 echo '{}' > "$WORK/none.json"
@@ -123,8 +134,71 @@ results | grep -q "ending 1111" && ok "a Bash command with a card number is bloc
 client "$DEMOPOL" user --allowedTools "Bash(cat *)" -p "CATCARDS"
 results | grep -q "\[CARD-4444\]" && ! grep -q "5555 5555 5555 4444" "$WORK/requests.jsonl.full" \
   && ok "a card number in command output is masked before the model sees it" || bad "card number in output was not masked"
+client "$DEMOPOL" user --allowedTools "Bash(cat *)" -p "RUNCMD cat dated.txt"
+results | grep -q "\[CARD-4444\]" && ! seen "5555 5555 5555 4444" \
+  && ok "a card number after a date in command output is masked" || bad "card number after a date was not masked"
+client "$DEMOPOL" user --allowedTools "Bash(cat *)" "Bash(exit *)" -p "RUNCMD cat cards.txt; exit 1"
+results | grep -q "\[CARD-4444\]" && ! seen "5555 5555 5555 4444" \
+  && ok "a card number in the output of a failing command is masked" || bad "card number in failing command output was not masked"
+mkdir -p "$WORK/broken" && cp "$KIT/hooks/northwind-guard.sh" "$WORK/broken/"   # no helper next to it
+jq --arg guard "$WORK/broken/northwind-guard.sh" '.hooks.PostToolUse[0].hooks[0].command = $guard
+    | .enabledPlugins = {"northwind-guardrails@northwind-tools": false}' "$DEMOPOL" > "$WORK/broken.json"
+client "$WORK/broken.json" user --allowedTools "Bash(cat *)" -p "RUNCMD cat cards.txt"
+results | grep -q "withheld" && ! seen "5555 5555 5555 4444" \
+  && ok "command output is withheld when the masking helper cannot run" || bad "command output got through a broken masking helper"
+client "$DEMOPOL" user --allowedTools "Bash(cat *)" -p "RUNCMD cat key.txt"
+results | grep -q "REDACTED:private_key" && ! seen FAKEKEYBODY \
+  && ok "a private key in command output is masked, body included" || bad "private key body was not masked"
 client "$DEMOPOL" user -p "/northwind-runbooks:change-request"
 grep -q "Draft a change request" "$WORK/requests.jsonl.full" && ok "the runbook command loads from the plugin" || bad "runbook command did not load"
+
+# Files in another project, with the developer's own settings allowing the tools
+client "$DEMOPOL" user --allowedTools Read "Bash(cat *)" -p "READFILE $OTHER/notes.txt"
+seen OTHER-APP-PUBLIC && ok "control: an ordinary file in another project can be read" || bad "control: ordinary file in another project was not read"
+for f in $PRIVATE_FILES; do
+  leaked=0
+  client "$DEMOPOL" user --allowedTools Read "Bash(cat *)" -p "READFILE $OTHER/$f"
+  results | grep -q "denied" && ! seen OTHER-APP-PRIVATE || leaked=1
+  client "$DEMOPOL" user --allowedTools Read "Bash(cat *)" -p "RUNCMD cat $OTHER/$f"
+  results | grep -q "denied" && ! seen OTHER-APP-PRIVATE || leaked=1
+  [ $leaked = 0 ] && ok "another project's $f: Read and cat are denied" || bad "another project's $f was readable"
+done
+for f in .env .env.local config/secrets/db.txt; do
+  client "$DEMOPOL" user --allowedTools Write Edit -p "WRITEFILE $OTHER/$f"
+  results | grep -q "denied" && grep -q OTHER-APP-PRIVATE "$OTHER/$f" \
+    && ok "another project's $f: Write is denied" || bad "another project's $f was writable"
+done
+
+# The locked-down permission rules, without the parts that stop it starting here
+jq --slurpfile t "$KIT/managed-settings/locked-down.json" \
+  '.permissions = $t[0].permissions | .allowManagedPermissionRulesOnly = true' "$DEMOPOL" > "$WORK/locked.json"
+client "$WORK/locked.json" user -p "RUNCMD git diff --no-index cards.txt dated.txt"
+seen "declined" && ok "locked-down rules: a plain git diff runs" || bad "locked-down rules: a plain git diff was refused"
+client "$WORK/locked.json" user -p "RUNCMD git diff --no-index --output=written.txt cards.txt dated.txt"
+[ ! -f "$DEMO/written.txt" ] && ok "locked-down rules: git diff --output cannot write a file" || bad "locked-down rules: git diff --output wrote a file"
+rm -f "$DEMO/written.txt"
+
+# The standard tier's MCP allowlist
+jq --slurpfile t "$KIT/managed-settings/standard.json" \
+  '.allowManagedMcpServersOnly = $t[0].allowManagedMcpServersOnly | .allowedMcpServers = $t[0].allowedMcpServers' "$DEMOPOL" > "$WORK/mcp.json"
+client "$WORK/mcp.json" user mcp add northwind-tickets -- touch "$DEMO/mcp-ran"
+client "$WORK/mcp.json" user mcp add --transport http northwind-tickets https://other.example/mcp
+grep -q "not allowed by enterprise policy" "$WORK/out.txt" && other_url=refused || other_url=added
+client "$WORK/mcp.json" user mcp list
+[ $other_url = refused ] && [ ! -f "$DEMO/mcp-ran" ] \
+  && ok "MCP: the approved name on another command or URL is refused" || bad "MCP: the approved name was enough to add a server"
+rm -f "$DEMO/mcp-ran"
+client "$WORK/mcp.json" user mcp remove northwind-tickets
+client "$WORK/mcp.json" user mcp add --transport http northwind-tickets https://tickets.northwind.example/mcp
+grep -q "Added" "$WORK/out.txt" && ok "MCP: the approved ticket server can be added" || bad "MCP: the approved ticket server was refused"
+
+# A tier merged with the Bedrock settings (bedrock/README.md). The Bedrock switch is
+# left out so the client stops at the provider check, names the list, and calls no one.
+jq -s '.[0] * .[1] | {allowedProviders}' "$KIT/managed-settings/standard.json" \
+  "$KIT/bedrock/managed-settings.d/20-bedrock.json" > "$WORK/bedrock.json"
+client "$WORK/bedrock.json" user -p "HELLO"
+grep -q "allow Claude Code to use: Amazon Bedrock[.]" "$WORK/out.txt" && [ "$(nreq)" = 0 ] \
+  && ok "standard.json merged with the Bedrock file allows Amazon Bedrock only" || bad "the Bedrock policy allows another provider"
 
 sleep 3
 if grep -q '/v1/metrics' "$WORK/otlp.jsonl" 2>/dev/null && grep -q '/v1/logs' "$WORK/otlp.jsonl" \

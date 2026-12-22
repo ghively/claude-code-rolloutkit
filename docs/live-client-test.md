@@ -22,10 +22,10 @@ So the client's own permission engine, managed-settings handling, plugin
 loading, hooks and telemetry run for real. The model's choices do not: the
 stand-in decides which tool calls are made.
 
-## Result on 2026-12-09
+## Result on 2026-12-22
 
-Claude Code 2.1.341, Linux container, run as root with the client dropped to
-an unprivileged user. 19 of 19 checks passed.
+Claude Code 2.1.355, Linux container, run as root with the client dropped to
+an unprivileged user. 37 of 37 checks passed.
 
 | Check | Policy | Result |
 | --- | --- | --- |
@@ -42,16 +42,29 @@ an unprivileged user. 19 of 19 checks passed.
 | A 16-digit number that fails the Luhn check is allowed | demo copy | pass |
 | A Bash command with a card number in it is blocked | demo copy | pass |
 | A card number in command output reaches the model as `[CARD-4444]` | demo copy | pass |
+| So does a card number after a date, and one in the output of a command that fails | demo copy | pass |
+| Command output is withheld when the masking script can't run | demo copy, script without its helper | pass |
+| A private key in command output is masked, body included | demo copy | pass |
+| In another project, `.env`, `.env.local`, a `secrets/` file, a `.pem` and a `.key` can't be read with Read or `cat`, even when the user allows both tools. An ordinary file there can | demo copy | pass |
+| In another project, `.env`, `.env.local` and a `secrets/` file can't be written | demo copy | pass |
+| `git diff` runs, and `git diff --output` can't write a file | demo copy with the `locked-down.json` permission rules | pass |
+| An MCP server that uses the approved name with another command or URL is refused. The approved URL is accepted | demo copy with the `standard.json` MCP allowlist | pass |
+| Merged with the Bedrock file, the policy allows Amazon Bedrock only | provider list of `standard.json` and the Bedrock file | pass |
 | `/northwind-runbooks:change-request` loads from the plugin | demo copy | pass |
 | Telemetry set in the policy's `env` reaches the receiver, tagged `rollout.phase=pilot` | demo copy | pass |
 
 "Demo copy" is `pilot.json` with the login lock and marketplace keys removed,
 as in step 3 of `docs/workshop/demo-steps.md`. For the test, telemetry goes over
-OTLP/HTTP to the local receiver instead of gRPC to the collector.
+OTLP/HTTP to the local receiver instead of gRPC to the collector, and the output
+masking hook runs from this repository instead of `/opt/northwind/claude-guard/`.
 
-One finding was fixed along the way: the workshop's masking demo used a
-command with the card number in it, which the hook blocks before it runs.
-The demo now reads the number from a file.
+Two things the client does that shaped the kit:
+
+- It runs a `PostToolUse` hook on a failed command only when the hook is in
+  managed settings. A plugin's hook is skipped, even when the plugin is forced on.
+  That is why the tiers set the output masking hook themselves.
+- The guardrail blocks a command with a card number in it before it runs. That is
+  why the workshop's masking demo reads the number from a file.
 
 ## What this does not test
 
@@ -61,6 +74,7 @@ The demo now reads the number from a file.
 - The sandbox itself: `standard.json` and `locked-down.json` were only seen to
   refuse to start without `bubblewrap` and `socat`. The network allowlist and
   `denyRead` were not run.
+- Output masking in subagents, and output from tools other than Bash.
 - The monitoring stack (collector, Prometheus, Grafana), gRPC export, Bedrock,
   Terraform and server-managed settings.
 - Windows and macOS.

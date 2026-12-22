@@ -28,6 +28,7 @@ format, or data that never passes through a hook. See the README.
 
 import json
 import re
+import signal
 import sys
 
 # ---------------------------------------------------------------------------
@@ -39,6 +40,23 @@ import sys
 # The look-behind and look-ahead stop us from matching the middle of a
 # longer run of digits.
 CARD_CANDIDATE = re.compile(r"(?<![0-9])(?:[0-9][ -]?){12,18}[0-9](?![0-9])")
+
+# A candidate stops at 19 digits, so a date or an order number in front of a
+# card number can use up part of it: "2026-12-22 4111 1111 1111 1111". To catch
+# those, we also take each whole run of digit groups and look inside it for
+# groups laid out the way card numbers are printed. Only these layouts count
+# here. Trying every combination of groups would flag ordinary number tables.
+#
+# One separator may sit between groups: space, dash, dot, underscore,
+# non-breaking space, or a Unicode hyphen or en dash.
+GROUP_SEPARATOR = "[ ._\u00a0\u202f\u2010-\u2013-]"
+DIGIT_RUN = re.compile("(?<![0-9])[0-9]+(?:" + GROUP_SEPARATOR + "[0-9]+)*")
+CARD_LAYOUTS = [
+    (4, 4, 4, 4),     # Visa, Mastercard, Discover and others
+    (4, 4, 4, 4, 3),  # 19-digit cards
+    (4, 6, 5),        # American Express
+    (4, 6, 4),        # Diners Club
+] + [(length,) for length in range(13, 20)]  # no separators
 
 
 def luhn_is_valid(digits):
@@ -115,6 +133,25 @@ def find_card_numbers(text):
                     start = offsets[first]
                     end = offsets[last - 1] + len(groups[last - 1])
                     found.append((start, end, joined))
+
+    for match in DIGIT_RUN.finditer(text):
+        found.extend(find_card_layouts(match))
+    return sorted(set(found))
+
+
+def find_card_layouts(run):
+    """Return (start, end, digits) for each printed card layout in a DIGIT_RUN match."""
+    groups = [(g.start() + run.start(), g.group()) for g in re.finditer("[0-9]+", run.group())]
+    lengths = [len(group) for _start, group in groups]
+    found = []
+    for first in range(len(groups)):
+        for layout in CARD_LAYOUTS:
+            last = first + len(layout) - 1
+            if tuple(lengths[first:last + 1]) != layout:
+                continue
+            digits = "".join(group for _start, group in groups[first:last + 1])
+            if is_card_number(digits):
+                found.append((groups[first][0], groups[last][0] + lengths[last], digits))
     return found
 
 
@@ -134,9 +171,12 @@ SECRET_PATTERNS = [
     # AWS access key IDs start with AKIA (long-term) or ASIA (temporary),
     # followed by 16 upper-case letters or digits.
     ("aws_access_key_id", re.compile(r"(?<![A-Z0-9])(?:AKIA|ASIA)[A-Z0-9]{16}(?![A-Z0-9])")),
-    # PEM private key headers: RSA, EC, DSA, OPENSSH, PGP, ENCRYPTED, or plain.
+    # PEM private keys: RSA, EC, DSA, OPENSSH, PGP, ENCRYPTED, or plain. The
+    # match runs from the BEGIN line through the END line, or to the end of the
+    # text if there is no END line, so masking covers the key and not only its header.
     ("private_key", re.compile(
-        r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----")),
+        r"(?s)-----BEGIN (?:RSA |EC |DSA |OPENSSH |PGP |ENCRYPTED )?PRIVATE KEY(?: BLOCK)?-----"
+        r".*?(?:-----END [A-Z ]*PRIVATE KEY(?: BLOCK)?-----|\Z)")),
     # GitHub tokens: ghp_ (personal), gho_ (OAuth), ghu_ (user-to-server),
     # ghs_ (server-to-server), ghr_ (refresh), and fine-grained github_pat_.
     ("github_token", re.compile(r"(?<![A-Za-z0-9_])gh[pousr]_[A-Za-z0-9]{36,255}(?![A-Za-z0-9_])")),
@@ -147,18 +187,23 @@ SECRET_PATTERNS = [
 # We do not match "pwd", because PWD and OLDPWD are ordinary shell variables.
 # Group "value" is the assigned value. We skip values that are obviously not
 # literals: environment lookups ($VAR, ${VAR}), templates ({{ }}, <...>, %s),
-# and function calls such as getpass().
+# and function calls such as getpass(). The key is matched only from the word
+# "password" on, because matching what comes before it is very slow on long text.
 PASSWORD_ASSIGNMENT = re.compile(
     r"""(?ix)
-    [A-Za-z0-9_]*(?:password|passwd)       # the key, such as DB_PASSWORD
+    (?:password|passwd)                    # the end of the key, such as DB_PASSWORD
     ["']?\s*[:=]\s*                        # optional closing quote, then = or :
     (?:
         (?P<quote>["'])(?P<quoted>[^"'\s]{4,})(?P=quote)   # a quoted value
       |
-        (?P<bare>[^\s"'$<{%()\[\]{},;]{4,})(?=[\s,;]|$)  # a bare value
+        (?P<bare>[^\s"'<{()\[\]},;]{4,})(?=[\s,;]|$)  # a bare value
     )
     """
 )
+
+
+# A reference to another variable, as in "password=args.password," in code.
+PASSWORD_REFERENCE = re.compile(r"(?i)[a-z_][a-z0-9_]*(?:\.[a-z_][a-z0-9_]*)*\.[a-z0-9_]*(?:password|passwd)")
 
 
 def find_password_assignments(text):
@@ -169,6 +214,8 @@ def find_password_assignments(text):
         if value.lower() in PLACEHOLDER_VALUES:
             continue
         if value.startswith(("$", "<", "{", "%")):
+            continue
+        if match.group("bare") and PASSWORD_REFERENCE.fullmatch(value):
             continue
         found.append((match.start(), match.end()))
     return found
@@ -211,28 +258,38 @@ def mask(text):
     for start, end, label in find_secrets(text):
         spans.append((start, end, "[REDACTED:" + label + "]"))
 
-    # Replace from the end of the string backwards so earlier positions
-    # stay correct. Skip a span that overlaps one we already replaced.
-    spans.sort(key=lambda span: span[0], reverse=True)
-    masked = text
-    last_start = len(text) + 1
+    # Work from left to right. Where spans overlap, the first (and longest)
+    # one supplies the label and everything any of them covers is removed.
+    spans.sort(key=lambda span: (span[0], -span[1]))
+    pieces = []
+    position = 0
     count = 0
     for start, end, replacement in spans:
-        if end > last_start:
-            continue
-        masked = masked[:start] + replacement + masked[end:]
-        last_start = start
-        count = count + 1
-    return masked, count
+        if start >= position:
+            pieces.append(text[position:start])
+            pieces.append(replacement)
+            count = count + 1
+        position = max(position, end)
+    pieces.append(text[position:])
+    return "".join(pieces), count
 
 
 def collect_strings(value):
-    """Return every string inside a JSON value (dicts and lists included)."""
+    """Return the text inside a JSON value: strings, whole numbers and object keys.
+
+    An MCP tool may send a card number as a JSON number. Numbers with a
+    fraction, such as coordinates, are not card numbers and are left out.
+    """
     if isinstance(value, str):
         return [value]
+    if isinstance(value, bool):
+        return []
+    if isinstance(value, int) or (isinstance(value, float) and value.is_integer()):
+        return [str(int(value))]
     if isinstance(value, dict):
         strings = []
-        for item in value.values():
+        for key, item in value.items():
+            strings.append(key)
             strings.extend(collect_strings(item))
         return strings
     if isinstance(value, list):
@@ -296,6 +353,10 @@ def handle_post_tool_use(event):
     if event.get("tool_name") != "Bash":
         return None
     response = event.get("tool_response")
+    if isinstance(response, str):
+        # When a command exits non-zero, Claude Code sends its output as one
+        # string. The replacement still has to have the Bash output shape.
+        response = {"stdout": "", "stderr": response, "interrupted": False, "isImage": False}
     if not isinstance(response, dict):
         return None
 
@@ -326,10 +387,18 @@ HANDLERS = {
 }
 
 
+# Stop before Claude Code's own hook timeout (10 to 15 seconds). On a timeout
+# Claude Code would use the unmasked output. If we stop first, the wrapper
+# sees a failure and blocks the call or withholds the output.
+TIME_LIMIT_SECONDS = 8
+
+
 def main(argv):
     if len(argv) != 2 or argv[1] not in HANDLERS:
         sys.stderr.write("usage: northwind_guard.py {" + ",".join(HANDLERS) + "} < hook-input.json\n")
         return 64
+    if hasattr(signal, "alarm"):
+        signal.alarm(TIME_LIMIT_SECONDS)  # the default action ends this process
     try:
         event = json.load(sys.stdin)
     except ValueError as error:

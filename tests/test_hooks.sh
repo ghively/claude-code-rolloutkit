@@ -65,6 +65,10 @@ run_suite() {
   expect_allow "Luhn-invalid 16 digits are allowed" "$(pre_tool_input Bash command 'echo 4111111111111112')"
   expect_allow "millisecond timestamp is allowed" "$(pre_tool_input Write content 'const createdAt = 1700000000000;')"
 
+  expect_deny  "card after a date is blocked" "$(pre_tool_input Bash command 'echo 2026-12-22 4111 1111 1111 1111')"
+  expect_deny  "card sent as a JSON number is blocked" '{"hook_event_name":"PreToolUse","tool_name":"mcp__pay__refund","tool_input":{"pan":4111111111111111}}'
+  expect_allow "timestamp sent as a JSON number is allowed" '{"hook_event_name":"PreToolUse","tool_name":"mcp__pay__list","tool_input":{"since":1766412333000}}'
+
   # Secrets
   expect_deny  "AWS access key ID is blocked" "$(pre_tool_input Write content "aws_access_key_id = ${fake_aws_key}")"
   expect_deny  "private key header is blocked" "$(pre_tool_input Write content "${fake_pem}")"
@@ -98,8 +102,21 @@ run_suite() {
     bad "card number in Bash output is masked (out=$out)"
   fi
 
+  out="$(jq -cn '{hook_event_name:"PostToolUse", tool_name:"Bash", tool_input:{command:"cat x"}, tool_response:"Error: Exit code 1\npan=5555555555554444"}' | bash "$hook" post-tool-use)"
+  if [ "$(jq -r '.hookSpecificOutput.updatedToolOutput.stderr' <<<"$out")" = "$(printf 'Error: Exit code 1\npan=[CARD-4444]')" ]; then
+    ok "card number in the output of a failed command is masked"
+  else
+    bad "card number in the output of a failed command is masked (out=$out)"
+  fi
+
   # Fail closed
   local status
+  out="$(printf 'not json' | bash "$hook" post-tool-use 2>/dev/null)"; status=$?
+  if [ "$status" -eq 0 ] && jq -r '.hookSpecificOutput.updatedToolOutput.stderr' <<<"$out" | grep -q withheld; then
+    ok "output that cannot be checked is withheld"
+  else
+    bad "output that cannot be checked is withheld (exit=$status, out=$out)"
+  fi
   printf 'not json' | bash "$hook" pre-tool-use >/dev/null 2>&1; status=$?
   if [ "$status" -eq 2 ]; then ok "malformed input fails closed with exit 2"; else bad "malformed input fails closed (exit=$status)"; fi
 }

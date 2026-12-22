@@ -9,8 +9,10 @@ test sets that card networks and payment processors publish.
 
 import json
 import os
+import shutil
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -82,6 +84,63 @@ def test_does_not_match_inside_a_longer_digit_run():
     assert guard.find_card_numbers("9" + VISA_TEST + "9") == []
 
 
+@pytest.mark.parametrize("text", [
+    "2026-12-22 4111 1111 1111 1111 declined",
+    "2026-12-22 4111111111111111 declined",
+    "2026-12-22 4111-1111-1111-1111 declined",
+    "order 1001 4111 1111 1111 1111",
+    "03 28 4111 1111 1111 1111",
+    "123456789012 4111 1111 1111 1111",
+    "terminal 7 batch 12 0042 4111 1111 1111 1111 12 27",
+])
+def test_finds_card_after_other_digits(text):
+    assert VISA_TEST in [digits for _s, _e, digits in guard.find_card_numbers(text)]
+    assert "1111 1111" not in guard.mask(text)[0]
+    assert VISA_TEST not in guard.mask(text)[0]
+
+
+@pytest.mark.parametrize("separator", [".", "_", "\u00a0", "\u202f", "\u2011", "\u2013"])
+def test_finds_cards_with_other_separators(separator):
+    assert guard.scan("pan " + separator.join(["4111", "1111", "1111", "1111"])) == ["card number ending 1111"]
+    assert guard.scan("pan " + separator.join(["3782", "822463", "10005"])) == ["card number ending 0005"]
+
+
+@pytest.mark.parametrize("text", [
+    # Timestamps
+    "2026-12-22 14:05:33.123456",
+    "2026-12-22T14:05:33.123456789Z",
+    "20261222140533",
+    "2026-12-22 1766412333000 41873 200",
+    "ts=1766412333000 ts=1766412333000000 ts=1766412333000000000",
+    "22 12 2026 14 05 33",
+    # IDs
+    "550e8400-e29b-41d4-a716-446655440000",
+    "order 1001 2002 3003",
+    "order 2026-12-22-000417 batch 88120044",
+    "account 123456789012 in us-east-1",
+    "commit 5e0209e4b7c1d2f3a4b5c6d7e8f9a0b1c2d3e4f5",
+    "ticket 4111 1111 1111 1112",
+    # Ordinary numbers
+    "1024 2048 4096 8192 16384 32768",
+    "2021 2022 2023 2024 2025 2026",
+    "3.14159265358979",
+    "10.0.0.1 192.168.100.200 5432",
+    "+1 615-555-0100",
+    "4.18.0-553.16.1",
+    "1_000_000_000",
+    "4  8  15  16  23  42",
+])
+def test_ignores_timestamps_ids_and_ordinary_numbers(text):
+    assert guard.find_card_numbers(text) == []
+    assert guard.mask(text) == (text, 0)
+
+
+def test_padded_number_columns_are_not_joined():
+    # Two spaces or a tab usually separate table columns, not card digits.
+    assert guard.scan("4111  1111  1111  1111") == []
+    assert guard.scan("4111\t1111\t1111\t1111") == []
+
+
 # --- Secret detection ----------------------------------------------------------
 
 def labels(text):
@@ -107,6 +166,8 @@ def test_finds_github_tokens():
     'password = "Tr0ub4dor3"',
     '{"password": "Tr0ub4dor3"}',
     "passwd: 'Tr0ub4dor3'",
+    "DB_PASSWORD=Tr0ub$4dor3",
+    "DB_PASSWORD=Tr0ub%4dor3",
 ])
 def test_finds_password_assignments(text):
     assert labels(text) == ["password_assignment"]
@@ -122,6 +183,10 @@ def test_finds_password_assignments(text):
     "function login(user: string, password: string) {}",
     "def login(user, password: Optional[str] = None):",
     "export OLDPWD=/home/dev/project",
+    "user.password = req.body.password;",
+    "connect(user=args.user, password=args.db_password, port=5432)",
+    "password=%s",
+    "password=%DB_PASSWORD%",
 ])
 def test_ignores_password_references_and_placeholders(text):
     assert labels(text) == []
@@ -150,6 +215,38 @@ def test_mask_redacts_secrets():
     assert count == 1
 
 
+FAKE_KEY_BODY = "FAKEKEYBODY1\nFAKEKEYBODY2 4111 1111 1111 1111\nFAKEKEYBODY3"
+FAKE_PRIVATE_KEY_FOOTER = "-----END " + "RSA PRIVATE KEY-----"
+
+
+def test_mask_covers_the_whole_private_key():
+    text = "before\n" + FAKE_PRIVATE_KEY_HEADER + "\n" + FAKE_KEY_BODY + "\n" + FAKE_PRIVATE_KEY_FOOTER + "\nafter"
+    assert guard.mask(text) == ("before\n[REDACTED:private_key]\nafter", 1)
+
+
+def test_mask_covers_a_private_key_that_is_cut_off():
+    text = "before\n" + FAKE_PRIVATE_KEY_HEADER + "\n" + FAKE_KEY_BODY
+    assert guard.mask(text) == ("before\n[REDACTED:private_key]", 1)
+
+
+def test_mask_covers_two_private_keys_and_keeps_text_between():
+    key = FAKE_PRIVATE_KEY_HEADER + "\n" + "FAKEKEYBODY\n" + FAKE_PRIVATE_KEY_FOOTER
+    assert guard.mask(key + " and " + key) == ("[REDACTED:private_key] and [REDACTED:private_key]", 2)
+
+
+@pytest.mark.parametrize("text", [
+    "a" * 200000,
+    "7 " * 100000,
+    "4111 " * 40000,
+    "password=" + "x" * 200000,
+])
+def test_long_text_is_scanned_quickly(text):
+    started = time.monotonic()
+    guard.scan(text)
+    guard.mask(text)
+    assert time.monotonic() - started < 5
+
+
 def test_findings_never_contain_the_full_number():
     findings = guard.scan("card " + VISA_TEST)
     assert findings == ["card number ending 1111"]
@@ -171,6 +268,27 @@ def test_pre_tool_use_scans_nested_mcp_input():
     assert guard.handle_pre_tool_use(event)["hookSpecificOutput"]["permissionDecision"] == "deny"
 
 
+@pytest.mark.parametrize("tool_input", [
+    {"pan": int(VISA_TEST)},
+    {"pan": float(VISA_TEST)},
+    {"items": [{"pan": int(VISA_TEST)}]},
+    {VISA_TEST: "x"},
+])
+def test_pre_tool_use_scans_numbers_and_keys(tool_input):
+    event = {"tool_name": "mcp__pay__refund", "tool_input": tool_input}
+    assert guard.handle_pre_tool_use(event)["hookSpecificOutput"]["permissionDecision"] == "deny"
+
+
+@pytest.mark.parametrize("tool_input", [
+    {"created_ms": 1766412333000, "created_us": 1766412333000000, "created_ns": 1766412333000000000},
+    {"limit": 100, "offset": 0, "enabled": True, "parent": None},
+    {"lat": 36.30477012345678, "lon": -86.62012345678901, "score": 4.111111111111111},
+    {"order_id": int(LUHN_INVALID)},
+])
+def test_pre_tool_use_allows_ordinary_numbers(tool_input):
+    assert guard.handle_pre_tool_use({"tool_name": "mcp__tickets__list", "tool_input": tool_input}) is None
+
+
 def test_pre_tool_use_allows_clean_input():
     event = {"tool_name": "Bash", "tool_input": {"command": "npm test"}}
     assert guard.handle_pre_tool_use(event) is None
@@ -189,6 +307,19 @@ def test_post_tool_use_masks_bash_output_and_keeps_shape():
     }
     output = guard.handle_post_tool_use(event)["hookSpecificOutput"]["updatedToolOutput"]
     assert output == {"stdout": "row: [CARD-0005]", "stderr": "", "interrupted": False, "isImage": False}
+
+
+def test_post_tool_use_masks_failed_command_output():
+    # Claude Code sends the output of a failed command as one string.
+    event = {"tool_name": "Bash", "tool_response": "Error: Exit code 1\nrow: " + AMEX_TEST}
+    output = guard.handle_post_tool_use(event)["hookSpecificOutput"]["updatedToolOutput"]
+    assert output == {
+        "stdout": "", "stderr": "Error: Exit code 1\nrow: [CARD-0005]", "interrupted": False, "isImage": False,
+    }
+
+
+def test_post_tool_use_leaves_clean_failed_output_alone():
+    assert guard.handle_post_tool_use({"tool_name": "Bash", "tool_response": "Error: Exit code 1"}) is None
 
 
 def test_post_tool_use_ignores_other_tools():
@@ -227,3 +358,42 @@ def test_wrapper_fails_closed_on_bad_input():
 
 def test_wrapper_rejects_unknown_mode():
     assert run_wrapper("whatever", "{}").returncode == 2
+
+
+def assert_output_withheld(result):
+    assert result.returncode == 0
+    output = json.loads(result.stdout)["hookSpecificOutput"]
+    assert output["hookEventName"] == "PostToolUse"
+    assert output["updatedToolOutput"]["stdout"] == ""
+    assert "withheld" in output["updatedToolOutput"]["stderr"]
+    assert VISA_TEST not in result.stdout
+
+
+def test_wrapper_withholds_output_on_bad_input():
+    assert_output_withheld(run_wrapper("post-tool-use", "not json " + VISA_TEST))
+
+
+@pytest.mark.parametrize("helper", [
+    None,                                       # missing
+    "raise RuntimeError('broken')\n",           # crashes
+    "import signal\nsignal.alarm(1)\nwhile True: pass\n",  # runs out of time
+])
+def test_wrapper_fails_closed_when_the_helper_does_not_finish(tmp_path, helper):
+    wrapper = tmp_path / "northwind-guard.sh"
+    shutil.copy(WRAPPER, wrapper)
+    if helper is not None:
+        (tmp_path / "northwind_guard.py").write_text(helper)
+
+    def run(mode):
+        return subprocess.run(["bash", str(wrapper), mode], input="{}", capture_output=True, text=True, check=False)
+
+    assert run("pre-tool-use").returncode == 2
+    assert run("user-prompt-submit").returncode == 2
+    assert_output_withheld(run("post-tool-use"))
+
+
+def test_helper_time_limit_is_below_the_hook_timeouts():
+    with open(os.path.join(REPO, "hooks", "settings-snippet.json"), encoding="utf-8") as snippet:
+        events = json.load(snippet)["hooks"].values()
+    timeouts = [hook["timeout"] for groups in events for group in groups for hook in group["hooks"]]
+    assert guard.TIME_LIMIT_SECONDS < min(timeouts)

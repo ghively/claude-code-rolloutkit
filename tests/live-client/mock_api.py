@@ -1,7 +1,7 @@
 """Tiny stand-in for the Anthropic Messages API, for sandbox tests only.
 It scripts tool calls by keyword so the real Claude Code client runs its own
 permission engine and hooks. Logs every request body to requests.jsonl."""
-import json, sys, uuid
+import json, re, sys, uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 LOG = sys.argv[2]
@@ -18,6 +18,26 @@ SCRIPT = {
     "SPLITPAN": ("Bash", {"command": "printf 'ref 5555-5555-5555-%s\\n' 4444", "description": "print ref"}),
     "HELLO": ("Bash", {"command": "echo hello-from-sandbox", "description": "say hello"}),
 }
+
+# "READFILE <path>", "WRITEFILE <path>" and "RUNCMD <command>" ask for that call.
+FREEFORM = re.compile(r"^(READFILE|WRITEFILE|RUNCMD) (.+)$", re.MULTILINE)
+
+
+def scripted_call(prompt):
+    """Return the (tool, input) this prompt asks for, or None."""
+    match = FREEFORM.search(prompt)
+    if match:
+        verb, arg = match.groups()
+        if verb == "READFILE":
+            return "Read", {"file_path": arg}
+        if verb == "WRITEFILE":
+            return "Write", {"file_path": arg, "content": "changed\n"}
+        return "Bash", {"command": arg, "description": "run command"}
+    for keyword, call in SCRIPT.items():
+        if keyword in prompt:
+            return call
+    return None
+
 
 def text_of(content):
     if isinstance(content, str):
@@ -62,10 +82,10 @@ class H(BaseHTTPRequestHandler):
         block = {"type": "text", "text": "ok"}
         anyresult = any("TOOL_RESULT:" in text_of(m["content"]) for m in msgs)
         if req.get("tools") and not anyresult:
-            for k, (tool, inp) in SCRIPT.items():
-                if k in firstuser:
-                    block = {"type": "tool_use", "id": "toolu_" + uuid.uuid4().hex[:20], "name": tool, "input": inp}
-                    break
+            call = scripted_call(firstuser)
+            if call:
+                tool, inp = call
+                block = {"type": "tool_use", "id": "toolu_" + uuid.uuid4().hex[:20], "name": tool, "input": inp}
         elif anyresult:
             block = {"type": "text", "text": "done"}
         mid = "msg_" + uuid.uuid4().hex[:20]

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run every check and test in the kit. CI runs this same script.
+# Run every check and test in the kit. CI runs the same checks, one step each.
 # Needs: bash, jq, python3 with pytest and PyYAML.
 set -u
 repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
