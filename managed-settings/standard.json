@@ -5,7 +5,7 @@
   ],
   "forceLoginMethod": "claudeai",
   "forceLoginOrgUUID": "11111111-2222-3333-4444-555555555555",
-  "allowedProviders": ["anthropic", "bedrock"],
+  "allowedProviders": ["anthropic"],
   "requiredMinimumVersion": "2.1.295",
   "disableAutoMode": "disable",
   "disableSideloadFlags": true,
@@ -18,11 +18,20 @@
       "Read(**/secrets/**)",
       "Read(**/*.pem)",
       "Read(**/*.key)",
+      "Read(//**/.env)",
+      "Read(//**/.env.*)",
+      "Read(//**/secrets/**)",
+      "Read(//**/*.pem)",
+      "Read(//**/*.key)",
       "Read(~/.aws/**)",
       "Read(~/.ssh/**)",
       "Edit(**/.env)",
       "Edit(**/.env.*)",
-      "Edit(**/secrets/**)"
+      "Edit(**/secrets/**)",
+      "Edit(//**/.env)",
+      "Edit(//**/.env.*)",
+      "Edit(//**/secrets/**)",
+      "Bash(git * --output*)"
     ],
     "ask": [
       "Bash(git push *)",
@@ -45,16 +54,30 @@
   },
   "allowManagedMcpServersOnly": true,
   "allowedMcpServers": [
-    { "serverName": "northwind-tickets" }
+    { "serverUrl": "https://tickets.northwind.example/mcp" }
   ],
   "strictKnownMarketplaces": [
-    { "source": "git", "url": "https://git.northwind.example/platform/claude-marketplace.git" },
-    { "source": "github", "repo": "anthropics/claude-plugins-official" }
+    { "source": "git", "url": "https://git.northwind.example/platform/claude-marketplace.git" }
   ],
   "extraKnownMarketplaces": {
     "northwind-tools": {
       "source": { "source": "git", "url": "https://git.northwind.example/platform/claude-marketplace.git" }
     }
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/opt/northwind/claude-guard/northwind-guard.sh",
+            "args": ["post-tool-use"],
+            "timeout": 15
+          }
+        ]
+      }
+    ]
   },
   "enabledPlugins": {
     "northwind-guardrails@northwind-tools": true,

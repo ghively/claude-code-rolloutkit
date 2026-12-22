@@ -6,8 +6,8 @@ folder has three tiers. Each one is a complete `managed-settings.json`.
 
 | File | Use it for | What it adds |
 | --- | --- | --- |
-| `pilot.json` | Phase 1, 10 pilot users | Login locked to the Northwind org. Bypass mode off. Deny rules for `.env`, secrets, keys. Ask before `git push`, `curl`, `kubectl`, `terraform apply`. Approved marketplace only. Guardrail plugin forced on. Telemetry on. |
-| `standard.json` | Phases 2 and 3, team then org | Everything in pilot, plus: only managed hooks run, sandbox required with no unsandboxed retry, network allowlist, MCP allowlist, sideload flags rejected, auto mode off, minimum version 2.1.295. |
+| `pilot.json` | Phase 1, 10 pilot users | Login locked to the Northwind org. Bypass mode off. Deny rules for `.env`, secrets, keys. Ask before `git push`, `curl`, `kubectl`, `terraform apply`. Our marketplace only. Guardrail plugin forced on. Bash output masking hook. Telemetry on. |
+| `standard.json` | Phases 2 and 3, team then org | Everything in pilot, plus: only managed hooks run, sandbox required with no unsandboxed retry, network allowlist, MCP allowlist by server URL, Anthropic API as the only provider, sideload flags rejected, auto mode off, minimum version 2.1.295. |
 | `locked-down.json` | Repos near the cardholder data environment | Everything in standard, plus: only managed permission rules count, an explicit allow list, no WebFetch or WebSearch, no `curl`/`wget`/`ssh`/`scp`, no user or project skills, agents, hooks or MCP servers, network allowlist locked to managed domains, `@file` mentions go through the Read tool. |
 
 All values are synthetic. `11111111-2222-3333-4444-555555555555` stands in for
@@ -27,8 +27,9 @@ Notes from the docs:
 
 - A `managed-settings.d/` folder next to the file is merged after it, in
   alphabetical order. Lists combine, single values from later files win. Use
-  it to let separate teams own separate parts. `bedrock/managed-settings.d/20-bedrock.json`
-  is an example drop-in.
+  it to let separate teams own separate parts. Because lists combine, a later
+  file can add to a list but not shorten it. That is why the Bedrock file is
+  merged into a tier before you deploy it. See `bedrock/README.md`.
 - The legacy Windows path `C:\ProgramData\ClaudeCode\managed-settings.json` is not read.
 - `HKCU\SOFTWARE\Policies\ClaudeCode` is user-writable. Treat it as a
   convenience default, not enforcement.
@@ -69,10 +70,20 @@ added later for cloud sessions, which only receive server-managed policy.
 bash managed-settings/validate.sh
 ```
 
-It checks that each tier parses, that every key is in
-`documented-keys.txt` (a list checked against the settings reference), that
-deny rules cover `.env` and secrets paths, that bypass mode is disabled, and
-that every forced plugin comes from an allowed, registered marketplace.
+For every tier it checks that:
+
+- the file parses, and every key is in `documented-keys.txt` (a list checked
+  against the settings reference)
+- login is locked to one organization and bypass mode is disabled
+- the deny rules for `.env`, secrets, keys and credentials are all there
+- no allow rule covers a whole tool, such as `Bash` or `Bash(*)`
+- the guardrail plugin is forced on and the output masking hook is wired
+- the marketplace allowlist holds the registered marketplaces and nothing else
+
+For `standard` and `locked-down` it also checks the sandbox, managed hooks only,
+sideload flags, auto mode, minimum version, one API provider, and an MCP
+allowlist that matches by URL or command. `locked-down` has a few more. It reads
+the tier from the `rollout.phase` tag in `env`.
 
 ## Confirm a policy reached a machine
 
@@ -82,6 +93,19 @@ lists entries Claude Code dropped.
 
 ## Why some choices were made
 
+- **Each path has two deny rules.** `Read(**/.env)` covers the folder Claude Code
+  was started in. `Read(//**/.env)` covers the whole disk, so it also protects
+  other projects on the same machine. The first form stays because the docs say
+  the sandbox on Linux and WSL2 can't use a pattern such as `/**/.env`.
+- **`git` with `--output` is denied.** `git diff` and `git log` look read-only,
+  but `--output` makes them write a file.
+- **The output masking hook is set here as well as in the plugin.** Claude Code
+  runs a `PostToolUse` hook on a failed command only if the hook is in managed
+  settings. A plugin's hook is skipped, even when the plugin is forced on.
+  Install the script to `/opt/northwind/claude-guard/` with the policy.
+- **MCP servers are allowed by URL.** A `serverName` entry matches a label the
+  developer picks, so any server could use an approved name. For a server that
+  runs as a local command, use `serverCommand` with the full command.
 - **Deny rules are not the sandbox.** The docs say `Read` deny rules cover
   Claude's file tools and the Bash file commands Claude Code recognizes, such
   as `cat` and `sed`, but not every subprocess. `standard.json` adds the
